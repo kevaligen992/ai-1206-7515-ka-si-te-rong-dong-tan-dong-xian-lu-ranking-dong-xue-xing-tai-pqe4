@@ -18,6 +18,41 @@
     "stream": [1, 4],
     "dry_gallery": [1, 4]
   },
+  "water_segments": [
+    {
+      "segment_id": "WS-QINGLONG-MAIN",
+      "name": "青龙暗河主水段",
+      "connected_segments": ["WS-YANZIGOU-TRIB"]
+    },
+    {
+      "segment_id": "WS-YANZIGOU-TRIB",
+      "name": "燕子沟支洞汇流水段",
+      "connected_segments": ["WS-QINGLONG-MAIN", "WS-FURONG-SIPHON"]
+    },
+    {
+      "segment_id": "WS-FURONG-SIPHON",
+      "name": "芙蓉暗河虹吸段",
+      "connected_segments": ["WS-YANZIGOU-TRIB"]
+    },
+    {
+      "segment_id": "WS-BAISHI-SHAFT",
+      "name": "白石竖井渗流水段",
+      "connected_segments": []
+    }
+  ],
+  "flood_warnings": [
+    {
+      "warning_id": "FW-REG-02",
+      "segment_id": "WS-QINGLONG-MAIN",
+      "source_cave_id": "CAVE-GZ-02",
+      "revision": 1,
+      "status": "active",
+      "start_utc": "2026-06-15T01:30:00Z",
+      "end_utc": "2026-06-15T04:00:00Z",
+      "severity": "high",
+      "reason": "暴雨滞后暗河峰值过境"
+    }
+  ],
   "global_flood_blackouts": [
     {
       "window_id": "GW-2026-0615-A",

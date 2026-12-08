@@ -1,4 +1,10 @@
-"""Contracts for UTC half-open underground river flood-window reranking."""
+"""Contracts for UTC half-open underground river flood-window reranking.
+
+Beyond per-cave hazard windows, this module models karst water-system
+connectivity: flood warnings are attached to shared *water segments*, and the
+system adjudicates no-entry rulings for every route traversing those segments
+(including upstream dry galleries that carry no warning of their own).
+"""
 
 from __future__ import annotations
 
@@ -47,14 +53,64 @@ class FloodHazardWindow:
 
 
 @dataclass(frozen=True)
+class SegmentFloodWarning:
+    """One effective flood-warning revision bound to a shared karst water segment.
+
+    ``revision`` is the per-``warning_id`` monotonic revision number; withdrawn
+    revisions and stale lower-revision records are filtered out before rulings.
+    """
+
+    warning_id: str
+    segment_id: str
+    source_cave_id: str
+    revision: int
+    status: str
+    start_utc: str
+    end_utc: str
+    start_epoch: int
+    end_epoch: int
+    severity: str = "moderate"
+    reason: str = ""
+
+    @property
+    def is_withdrawn(self) -> bool:
+        return self.status == "withdrawn"
+
+    def contains_epoch(self, target_epoch: int) -> bool:
+        return self.start_epoch <= target_epoch < self.end_epoch
+
+    def overlaps(self, other: SegmentFloodWarning) -> bool:
+        return max(self.start_epoch, other.start_epoch) < min(self.end_epoch, other.end_epoch)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "warning_id": self.warning_id,
+            "segment_id": self.segment_id,
+            "source_cave_id": self.source_cave_id,
+            "revision": self.revision,
+            "status": self.status,
+            "start_utc": self.start_utc,
+            "end_utc": self.end_utc,
+            "severity": self.severity,
+            "reason": self.reason,
+        }
+
+
+@dataclass(frozen=True)
 class FloodRerankCandidate:
-    """Route candidate entering time-sensitive flood-surge reranking."""
+    """Route candidate entering time-sensitive flood-surge reranking.
+
+    ``traversed_segments`` lists the water-system segments the route physically
+    passes through; an active warning on any of them adjudicates the route as
+    no-entry even when the cave itself has no per-cave flood window.
+    """
 
     cave_id: str
     name: str
     morphology: str
     base_score: float
     flood_windows: tuple[dict[str, Any], ...] = ()
+    traversed_segments: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -62,17 +118,20 @@ class FloodRerankCandidate:
             "name": self.name,
             "morphology": self.morphology,
             "base_score": round(self.base_score, 8),
+            "traversed_segments": list(self.traversed_segments),
         }
 
 
 @dataclass(frozen=True)
 class FloodOverlapConflict:
-    """Diagnostic for overlapping flood windows on the same cave."""
+    """Diagnostic for overlapping flood windows on the same cave or water segment."""
 
     cave_id: str
     first_window_id: str
     second_window_id: str
     code: str = "OVERLAP_FLOOD_WINDOW"
+    scope: str = "cave"
+    segment_id: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -80,12 +139,14 @@ class FloodOverlapConflict:
             "first_window_id": self.first_window_id,
             "second_window_id": self.second_window_id,
             "code": self.code,
+            "scope": self.scope,
+            "segment_id": self.segment_id,
         }
 
 
 @dataclass(frozen=True)
 class FloodExcludedCave:
-    """Cave excluded because target entry time falls within [start, end)."""
+    """Cave excluded because target entry time falls inside an adjudicated ban."""
 
     cave_id: str
     name: str
@@ -94,6 +155,9 @@ class FloodExcludedCave:
     start_utc: str
     end_utc: str
     code: str = "HAZARD_WINDOW_EXCLUDED"
+    scope: str = "cave"
+    segment_id: str = ""
+    evidence_warning_ids: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -104,6 +168,9 @@ class FloodExcludedCave:
             "start_utc": self.start_utc,
             "end_utc": self.end_utc,
             "code": self.code,
+            "scope": self.scope,
+            "segment_id": self.segment_id,
+            "evidence_warning_ids": list(self.evidence_warning_ids),
         }
 
 
@@ -118,6 +185,7 @@ class FloodRerankedEntry:
     time_adjusted_score: float
     pre_surge_penalty: float
     minutes_to_next_surge: float | None
+    traversed_segments: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -130,6 +198,29 @@ class FloodRerankedEntry:
             "minutes_to_next_surge": (
                 round(self.minutes_to_next_surge, 2) if self.minutes_to_next_surge is not None else None
             ),
+            "traversed_segments": list(self.traversed_segments),
+        }
+
+
+@dataclass(frozen=True)
+class SegmentAdjudication:
+    """System-adjudicated no-entry ruling for one shared water segment."""
+
+    segment_id: str
+    code: str
+    warning_ids: tuple[str, ...]
+    source_cave_ids: tuple[str, ...]
+    start_utc: str
+    end_utc: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "segment_id": self.segment_id,
+            "code": self.code,
+            "warning_ids": list(self.warning_ids),
+            "source_cave_ids": list(self.source_cave_ids),
+            "start_utc": self.start_utc,
+            "end_utc": self.end_utc,
         }
 
 
@@ -143,6 +234,9 @@ class FloodRerankResult:
     surviving: tuple[FloodRerankedEntry, ...]
     excluded: tuple[FloodExcludedCave, ...]
     overlap_conflicts: tuple[FloodOverlapConflict, ...] = field(default_factory=tuple)
+    segment_adjudications: tuple[SegmentAdjudication, ...] = field(default_factory=tuple)
+    effective_warnings: tuple[SegmentFloodWarning, ...] = field(default_factory=tuple)
+    skipped_warning_ids: tuple[str, ...] = field(default_factory=tuple)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -152,4 +246,7 @@ class FloodRerankResult:
             "surviving": [item.to_dict() for item in self.surviving],
             "excluded": [item.to_dict() for item in self.excluded],
             "overlap_conflicts": [c.to_dict() for c in self.overlap_conflicts],
+            "segment_adjudications": [a.to_dict() for a in self.segment_adjudications],
+            "effective_warnings": [w.to_dict() for w in self.effective_warnings],
+            "skipped_warning_ids": list(self.skipped_warning_ids),
         }

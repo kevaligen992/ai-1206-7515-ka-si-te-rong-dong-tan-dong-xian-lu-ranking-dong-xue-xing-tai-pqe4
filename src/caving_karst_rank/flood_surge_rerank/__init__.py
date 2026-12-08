@@ -7,8 +7,16 @@ from .contracts import (
     FloodRerankCandidate,
     FloodRerankResult,
     FloodWindowError,
+    SegmentAdjudication,
+    SegmentFloodWarning,
 )
-from .service import FloodSurgeRerankService, parse_utc_epoch, rerank_for_flood_windows
+from .service import (
+    FloodSurgeRerankService,
+    build_segment_warning,
+    parse_utc_epoch,
+    rerank_for_flood_windows,
+    resolve_effective_warnings,
+)
 
 __all__ = [
     "FloodExcludedCave",
@@ -18,6 +26,10 @@ __all__ = [
     "FloodRerankResult",
     "FloodSurgeRerankService",
     "FloodWindowError",
+    "SegmentAdjudication",
+    "SegmentFloodWarning",
+    "build_segment_warning",
     "parse_utc_epoch",
     "rerank_for_flood_windows",
+    "resolve_effective_warnings",
 ]

@@ -12,7 +12,7 @@
 | `siphon_welford_norm` | 单趟 Welford 水文特征（流量、虹吸水位、浊度、滴水量、温度）均值方差归一化，防 `1e5` 大偏移相消与零方差除零 |
 | `passage_match_ranker` | 批不变性候选评分（`batch=1` 与补齐 `batch=8` 一致）、`±500` 平移 LogSumExp/Softmax、温度缩放校准、Helmholtz 自由能 OOD 拒判与 `config_hash` 缓存 |
 | `morph_div_mix` | 竖井（`shaft`）、暗河水洞（`stream`）、旱洞廊道（`dry_gallery`）滑动窗口打散与 `Decimal` Hamilton 最大余额法配额守恒分配 |
-| `flood_surge_rerank` | 暗河涨水 UTC 半开区间 `[start, end)` 剔除、多涨水窗重叠检测与临期避险重排 |
+| `flood_surge_rerank` | 暗河涨水 UTC 半开区间 `[start, end)` 剔除、水段水系连通禁入裁定（上游干廊无自身预警同样拦截）、同水段双预警重叠佐证、预警修订去重与撤回生命周期、临期避险重排 |
 | `karst_policy_vault` | SQLite WAL `BEGIN IMMEDIATE` 乐观锁策略发布/回滚，生成 `config_hash` 并广播失效下游缓存 |
 | `cavern_rank_journal` | SHA-256 哈希链排序日志、链条防篡改核验与临时文件 `fsync + os.replace` 原子导出 |
 | `karst_ranking_eval` | 离线 `NDCG@k`、`MRR`、`Recall@k`、形态多样性与校准 ECE 评估（安全处理空相关集/全负例分桶） |

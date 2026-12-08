@@ -56,6 +56,14 @@ $$
 ### 2.4 地下河涨水半开区间判定
 任意涨水预警窗表示为 UTC 半开区间 $[t_{\text{start}}, t_{\text{end}})$：若入洞评估时刻 $t_{\text{eval}}$ 满足 $t_{\text{start}} \le t_{\text{eval}} < t_{\text{end}}$，则判定命中涨水禁入；若两张预警窗满足 $\max(s_1, s_2) < \min(e_1, e_2)$，上报冲突码 `OVERLAP_FLOOD_WINDOW`。
 
+### 2.4.1 水系连通禁入裁定
+- 涨水预警挂在共享**水段（water segment）**上而非单一洞道：每条候选线路声明 `traversed_segments`，凡途经任一被裁定禁入水段的路线（含自身无任何预警窗的上游干廊/旱廊）一律由系统裁定禁入，禁入码 `SEGMENT_FLOOD_BANNED`，禁入记录保留可追溯的 `evidence_warning_ids`。
+- 同一水段上两张来自**不同洞道**的有效预警窗在半开区间上重叠，且 $t_{\text{eval}}$ 落入重叠区间时，禁入升级为 `OVERLAP_FLOOD_WINDOW`，禁入依据必须同时列出两份预警 ID（`evidence_warning_ids` 长度为 2）；仅在评估时刻命中单一预警时，即使两窗彼此重叠也只保留单预警证据。
+- 每条预警以 `warning_id` 聚合多个 `revision` 修订记录，仅最大修订号具有裁定效力：迟到的低修订号旧记录永不重新禁入洞道；最大修订号 `status="withdrawn"` 时整条预警失效，洞道在下次精排恢复可上榜。撤回/被取代的记录 ID 进入 `skipped_warning_ids` 供审计。
+
+### 2.4.2 精排版本钉死
+精排请求开始时一次性读取活动策略快照（`policy_version` + `config_hash`），评分、涨水裁定、形态打散与哈希链台账写入全程复用该快照；在途并发发布/回滚产生的新版本只影响下一次请求，单次交付的榜单与台账绝不混用两版预警。
+
 ### 2.5 离线评测三态安全语义
 - `OK`: `relevant_count > 0` 且 `candidate_count > 0`，正常输出 `NDCG@k`、`MRR`、`Recall@k`、`ILD`。
 - `EMPTY_RELEVANT`: 查询无相关标准线路，指标返回 `0.0` 并独立计入 `empty_relevant_count`，不拉低有效查询均值。
@@ -68,7 +76,8 @@ $$
 | `FALLBACK_HEADCOUNT` | `caver_pref_prep` | 领队简报缺少有效人数或超出范围时采用安全默认人数并标注 |
 | `CONSTANT_HYDRO_CHANNEL` | `siphon_welford_norm` | 水文特征在拟合集方差为零，由 `eps` 稳定护航输出零偏置 |
 | `OOD_HYDRO_REJECTED` | `passage_match_ranker` | 自由能或水文 Z-Score 范数超出安全域，拒绝高置信放行 |
-| `OVERLAP_FLOOD_WINDOW` | `flood_surge_rerank` | 同一溶洞存在重叠的暗河涨水预警窗口 |
+| `OVERLAP_FLOOD_WINDOW` | `flood_surge_rerank` | 同一溶洞/同一水段存在重叠的暗河涨水预警窗口；水段双预警重叠时同时作为禁入裁定码 |
 | `HAZARD_WINDOW_EXCLUDED` | `flood_surge_rerank` | 入洞时刻落入 `[start, end)` 半开涨水险窗而被剔除 |
+| `SEGMENT_FLOOD_BANNED` | `flood_surge_rerank` | 系统按水系连通裁定：路线途经受涨水预警禁入的共享水段（含无自身预警的上游干廊） |
 | `STALE_POLICY_VERSION` | `karst_policy_vault` | 提交的 `expected_version` 与当前有效版本不一致 |
 | `WAL_DEGRADED_FALLBACK` | `karst_wal_db` | 主库路径不可写时自动切换至临时/内存兜底库 |

@@ -5,6 +5,10 @@ from __future__ import annotations
 from decimal import Decimal, InvalidOperation
 from typing import Any, Protocol
 
+from caving_karst_rank.flood_surge_rerank.service import (
+    build_segment_warning,
+    resolve_effective_warnings,
+)
 from caving_karst_rank.karst_wal_db import KarstWalStore, PolicyRevisionRow
 
 from .contracts import (
@@ -72,6 +76,30 @@ def validate_policy_payload(payload: dict[str, Any]) -> dict[str, Any]:
             "INFEASIBLE_TARGET_SLOTS",
             f"target_slots={target_slots} outside feasible sum [{min_sum}, {max_sum}]",
         )
+
+    raw_warnings = payload.get("flood_warnings")
+    if raw_warnings is not None:
+        if not isinstance(raw_warnings, list):
+            raise PolicyValidationError("INVALID_FLOOD_WARNINGS", "flood_warnings must be a list")
+        known_segments = {
+            str(seg.get("segment_id", "")).strip()
+            for seg in (payload.get("water_segments") or [])
+            if isinstance(seg, dict)
+        }
+        try:
+            for raw_warning in raw_warnings:
+                warning = build_segment_warning(raw_warning)
+                if known_segments and warning.segment_id not in known_segments:
+                    raise PolicyValidationError(
+                        "UNKNOWN_WARNING_SEGMENT",
+                        f"Flood warning {warning.warning_id} references unknown segment {warning.segment_id}",
+                    )
+            resolve_effective_warnings(raw_warnings)
+        except PolicyValidationError:
+            raise
+        except ValueError as exc:
+            code = getattr(exc, "code", "INVALID_FLOOD_WARNING")
+            raise PolicyValidationError(str(code), str(exc)) from exc
 
     return dict(payload)
 

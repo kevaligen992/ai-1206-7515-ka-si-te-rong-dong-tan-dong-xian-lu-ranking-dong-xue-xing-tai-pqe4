@@ -30,7 +30,7 @@ ROUTE_CATALOG: tuple[dict[str, str], ...] = (
     {"method": "POST", "path": "/api/v1/hydro/normalize", "summary": "Single-pass Welford hydrological normalization"},
     {"method": "POST", "path": "/api/v1/rank/score", "summary": "Batch-invariant passage scoring and OOD gating"},
     {"method": "POST", "path": "/api/v1/mix/allocate", "summary": "Hamilton morphology quota and sliding-window mix"},
-    {"method": "POST", "path": "/api/v1/rerank", "summary": "End-to-end karst ranking, flood exclusion, and mixing"},
+    {"method": "POST", "path": "/api/v1/rerank", "summary": "End-to-end ranking with water-connectivity flood adjudication, warning lifecycle, and mixing"},
     {"method": "GET", "path": "/api/v1/policy", "summary": "Read active karst policy version and revision list"},
     {"method": "POST", "path": "/api/v1/policy/publish", "summary": "Publish updated policy with optimistic version lock"},
     {"method": "POST", "path": "/api/v1/policy/rollback", "summary": "Rollback policy to prior version"},

@@ -45,6 +45,7 @@ class PassageCandidate:
     base_match_logit: float
     hydro: HydroVector
     flood_windows: tuple[dict[str, Any], ...] = ()
+    traversed_segments: tuple[str, ...] = ()
 
     @classmethod
     def from_dict(cls, payload: dict[str, Any]) -> PassageCandidate:
@@ -53,6 +54,13 @@ class PassageCandidate:
             raise RankerInputError("MISSING_CAVE_ID", "Candidate cave_id cannot be empty")
         hydro_raw = payload.get("hydro") or {}
         hydro_vec = HydroVector.from_dict(cave_id, hydro_raw)
+        raw_segments = payload.get("traversed_segments") or []
+        if not isinstance(raw_segments, (list, tuple)):
+            raise RankerInputError(
+                "INVALID_TRAVERSED_SEGMENTS",
+                f"Candidate {cave_id} traversed_segments must be a list",
+            )
+        traversed_segments = tuple(str(segment).strip() for segment in raw_segments if str(segment).strip())
         return cls(
             cave_id=cave_id,
             name=str(payload.get("name", cave_id)),
@@ -64,6 +72,7 @@ class PassageCandidate:
             base_match_logit=float(payload.get("base_match_logit", 1.0)),
             hydro=hydro_vec,
             flood_windows=tuple(payload.get("flood_windows") or ()),
+            traversed_segments=traversed_segments,
         )
 
 

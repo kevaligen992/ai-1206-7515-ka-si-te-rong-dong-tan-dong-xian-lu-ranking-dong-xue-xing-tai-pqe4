@@ -147,6 +147,57 @@ class TestKarstPolicyVault(unittest.TestCase):
             self.vault.publish(PublishPolicyRequest(expected_version=1, payload=bad))
         self.assertEqual(ctx.exception.code, "INVALID_TEMPERATURE")
 
+    def test_rejects_malformed_flood_warning_on_publish(self) -> None:
+        bad = dict(self.seed.payload)
+        bad["water_segments"] = [{"segment_id": "WS-1", "connected_segments": []}]
+        bad["flood_warnings"] = [
+            {
+                "warning_id": "WA-BAD",
+                "start_utc": "2026-06-15T03:00:00Z",
+                "end_utc": "2026-06-15T04:00:00Z",
+            }
+        ]
+        with self.assertRaises(PolicyValidationError) as ctx:
+            self.vault.publish(PublishPolicyRequest(expected_version=1, payload=bad))
+        self.assertEqual(ctx.exception.code, "MISSING_SEGMENT_ID")
+        # Active policy must remain untouched after rejection.
+        self.assertEqual(self.vault.get_active().version, 1)
+
+    def test_rejects_warning_on_unknown_segment(self) -> None:
+        bad = dict(self.seed.payload)
+        bad["water_segments"] = [{"segment_id": "WS-KNOWN", "connected_segments": []}]
+        bad["flood_warnings"] = [
+            {
+                "warning_id": "WA-1",
+                "segment_id": "WS-GHOST",
+                "source_cave_id": "CAVE-X",
+                "revision": 1,
+                "status": "active",
+                "start_utc": "2026-06-15T03:00:00Z",
+                "end_utc": "2026-06-15T04:00:00Z",
+            }
+        ]
+        with self.assertRaises(PolicyValidationError) as ctx:
+            self.vault.publish(PublishPolicyRequest(expected_version=1, payload=bad))
+        self.assertEqual(ctx.exception.code, "UNKNOWN_WARNING_SEGMENT")
+
+    def test_accepts_withdrawn_warning_revision_on_publish(self) -> None:
+        good = dict(self.seed.payload)
+        good["water_segments"] = [{"segment_id": "WS-1", "connected_segments": []}]
+        good["flood_warnings"] = [
+            {
+                "warning_id": "WA-1",
+                "segment_id": "WS-1",
+                "source_cave_id": "CAVE-X",
+                "revision": 2,
+                "status": "withdrawn",
+                "start_utc": "2026-06-15T03:00:00Z",
+                "end_utc": "2026-06-15T04:00:00Z",
+            }
+        ]
+        snap = self.vault.publish(PublishPolicyRequest(expected_version=1, payload=good))[0]
+        self.assertEqual(snap.version, 2)
+
     def test_history_preserves_all_monotonic_revisions(self) -> None:
         p2 = dict(self.seed.payload)
         p2["temperature"] = 1.4

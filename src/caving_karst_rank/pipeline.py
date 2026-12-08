@@ -93,16 +93,22 @@ class KarstRankPipeline:
         raw_caves: list[dict[str, Any]] | None = None,
         record_journal: bool = True,
     ) -> dict[str, Any]:
-        brief: ExpeditionBrief = self.prep_service.parse(brief_payload)
-        candidates = self.build_candidates(raw_caves)
+        # Pin ONE active policy snapshot for the whole run. A concurrent
+        # publish/rollback mid-run cannot mix warning versions between the
+        # ranking output and the hash-chained journal entry.
         policy_snap = self.active_policy()
         policy_cfg = policy_snap.payload
+        policy_version = policy_snap.version
+        policy_config_hash = policy_snap.config_hash
+
+        brief: ExpeditionBrief = self.prep_service.parse(brief_payload)
+        candidates = self.build_candidates(raw_caves)
 
         hydro_vectors: list[HydroVector] = [c.hydro for c in candidates]
         hydro_snapshot = self.hydro_service.fit_snapshot(hydro_vectors)
 
         ranker_cfg = RankerConfig(
-            config_hash=policy_snap.config_hash,
+            config_hash=policy_config_hash,
             temperature=float(policy_cfg.get("temperature", 1.25)),
             ood_free_energy_threshold=float(policy_cfg.get("ood_free_energy_threshold", -0.35)),
             ood_hydro_norm_limit=float(policy_cfg.get("ood_hydro_norm_limit", 7.5)),
@@ -124,6 +130,7 @@ class KarstRankPipeline:
                 morphology=r.morphology,
                 base_score=r.calibrated_score,
                 flood_windows=by_id[r.cave_id].flood_windows,
+                traversed_segments=by_id[r.cave_id].traversed_segments,
             )
             for r in scored_batch.results
         ]
@@ -132,7 +139,8 @@ class KarstRankPipeline:
             target_entry_time=brief.target_entry_utc,
             global_blackouts=policy_cfg.get("global_flood_blackouts") or (),
             pre_surge_buffer_minutes=int(policy_cfg.get("pre_surge_buffer_minutes", 45)),
-            config_hash=policy_snap.config_hash,
+            config_hash=policy_config_hash,
+            flood_warnings=policy_cfg.get("flood_warnings") or (),
         )
 
         mix_inputs = [
@@ -165,6 +173,7 @@ class KarstRankPipeline:
                     "time_adjusted_score": round(fl.time_adjusted_score, 6),
                     "pre_surge_penalty": round(fl.pre_surge_penalty, 6),
                     "minutes_to_next_surge": fl.minutes_to_next_surge,
+                    "traversed_segments": list(fl.traversed_segments),
                     "eligibility_ok": sc.eligibility_ok,
                 }
             )
@@ -172,8 +181,8 @@ class KarstRankPipeline:
         output = {
             "ok": True,
             "service": "caving_karst_rank",
-            "policy_version": policy_snap.version,
-            "config_hash": policy_snap.config_hash,
+            "policy_version": policy_version,
+            "config_hash": policy_config_hash,
             "wal_degraded": self.store.degraded,
             "brief": brief.to_dict(),
             "hydro_constant_channels": list(hydro_snapshot.constant_channels),
@@ -189,18 +198,25 @@ class KarstRankPipeline:
             },
             "excluded_flood_windows": [ex.to_dict() for ex in flood_result.excluded],
             "overlap_conflicts": [cf.to_dict() for cf in flood_result.overlap_conflicts],
+            "segment_adjudications": [adj.to_dict() for adj in flood_result.segment_adjudications],
+            "effective_warning_ids": [w.warning_id for w in flood_result.effective_warnings],
+            "skipped_warning_ids": list(flood_result.skipped_warning_ids),
             "rejected_ood": [ood.to_dict() for ood in scored_batch.rejected_ood],
         }
 
         if record_journal:
             entry = self.journal_service.record_run(
                 request_id=brief.brief_id,
-                config_hash=policy_snap.config_hash,
+                config_hash=policy_config_hash,
                 payload={
                     "brief_id": brief.brief_id,
+                    "policy_version": policy_version,
+                    "config_hash": policy_config_hash,
                     "target_entry_utc": brief.target_entry_utc,
                     "final_cave_ids": [row["cave_id"] for row in final_schedule],
                     "excluded_cave_ids": [ex.cave_id for ex in flood_result.excluded],
+                    "segment_bans": [adj.to_dict() for adj in flood_result.segment_adjudications],
+                    "effective_warning_ids": [w.warning_id for w in flood_result.effective_warnings],
                     "ood_cave_ids": [ood.cave_id for ood in scored_batch.rejected_ood],
                 },
             )
@@ -208,6 +224,8 @@ class KarstRankPipeline:
                 "seq_id": entry.seq_id,
                 "entry_hash": entry.entry_hash,
                 "prev_hash": entry.prev_hash,
+                "policy_version": policy_version,
+                "config_hash": policy_config_hash,
             }
         return output
 
